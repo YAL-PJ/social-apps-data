@@ -3,3 +3,11 @@ pandas>=2.2
 plotly>=5.22
 python-dotenv>=1.0
 requests>=2.32
+
+# YouTube Data API v3 + YouTube Analytics API
+google-api-python-client>=2.120
+google-auth-httplib2>=0.2
+google-auth-oauthlib>=1.2
+
+# Scheduler (background twice-daily fetch)
+schedule>=1.2

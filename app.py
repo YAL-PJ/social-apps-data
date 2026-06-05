@@ -109,9 +109,56 @@ def render_manual_entry() -> None:
                 st.rerun()
 
 
+def render_fetch_panel() -> None:
+    """Sidebar panel to trigger an on-demand API fetch."""
+    with st.sidebar:
+        st.header("🔄 עדכון נתונים")
+        st.caption("מושך נתונים עדכניים מהפלטפורמות ישירות לדשבורד.")
+
+        platform_choice = st.selectbox(
+            "פלטפורמה לעדכון",
+            ["YouTube", "Instagram", "Facebook", "כולן"],
+            key="fetch_platform",
+        )
+
+        if st.button("משוך נתונים עכשיו", type="primary"):
+            with st.spinner("מתחבר ל-API…"):
+                results = []
+
+                def _run(name: str, fn):
+                    try:
+                        r = fn()
+                        results.append((name, r.message, r.posts_imported > 0 or "Connector not" not in r.message))
+                    except Exception as exc:
+                        results.append((name, str(exc), False))
+
+                if platform_choice in ("YouTube", "כולן"):
+                    from collectors.youtube import fetch_posts as yt_fetch
+                    _run("YouTube", yt_fetch)
+                if platform_choice in ("Instagram", "כולן"):
+                    from collectors.instagram import fetch_posts as ig_fetch
+                    _run("Instagram", ig_fetch)
+                if platform_choice in ("Facebook", "כולן"):
+                    from collectors.facebook import fetch_posts as fb_fetch
+                    _run("Facebook", fb_fetch)
+
+            for name, msg, ok in results:
+                if ok:
+                    st.success(f"**{name}**: {msg}")
+                else:
+                    st.warning(f"**{name}**: {msg}")
+
+            if any(ok for _, _, ok in results):
+                st.rerun()
+
+        st.divider()
+        st.caption("הסקרייפר האוטומטי רץ פעמיים ביום דרך `scheduler.py`.")
+
+
 def main() -> None:
     """Render the MVP dashboard overview."""
     init_db()
+    render_fetch_panel()
     st.title("📊 Content Performance Dashboard")
     st.caption("דשבורד אישי שמרכז ביצועי פוסטים וסרטונים מכל הפלטפורמות במקום אחד.")
 

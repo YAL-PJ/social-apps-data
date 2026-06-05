@@ -9,6 +9,8 @@ venv/
 .env
 data/*.db
 data/*.db-*
+data/youtube_token.json
+client_secret.json
 logs/*.log
 exports/*.csv
 exports/*.xlsx
