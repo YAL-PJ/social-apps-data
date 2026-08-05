@@ -1,357 +1,108 @@
 # Content Performance Dashboard
 
-מערכת אישית לניהול וניתוח ביצועים של תוכן ברשתות חברתיות במקום אחד.
+A local Streamlit dashboard for recording cross-platform social posts and turning their performance data into comparable metrics and practical content insights.
 
-המטרה היא לחסוך כניסה ידנית לכל חשבון בנפרד — YouTube, Instagram, Facebook, TikTok, X ו-Threads — ולהציג בדשבורד אחד את ביצועי הפוסטים, הסרטונים והתובנות החשובות ליצירת תוכן.
+## Overview
 
----
+Social analytics are often split across platform-specific dashboards. This project explores a platform-neutral workflow: enter post data once, persist it in a normalized SQLite schema, and analyze it through a shared set of Pandas transformations and Streamlit views.
 
-## מה קיים כרגע
+I built the dashboard UI, persistence layer, analytics pipeline, recommendation rules, connector interfaces, and tests. The current proof of concept uses manual data entry; the platform collector modules define future integration boundaries but do not call external APIs.
 
-זהו MVP עובד שמתחיל פשוט ומוכן להתרחבות:
+## Features
 
-- דשבורד Streamlit מקומי.
-- מסד נתונים SQLite מקומי.
-- טופס הזנה ידנית לפוסטים וסרטונים.
-- שמירת נתוני ביצועים בסיסיים ומתקדמים.
-- מסך Basic Dashboard לסיכום מהיר.
-- מסך Advanced Performance לניתוח לפי פלטפורמה, נושא, Hook וסוג תוכן.
-- מסך Insights & Recommendations לתובנות פעולה ראשוניות.
-- שלדי connectors עתידיים ל-APIs של הפלטפורמות.
+- Manual capture of metadata and performance metrics for YouTube, Instagram, Facebook, TikTok, Threads, and X content
+- Overview KPIs, platform totals, daily view trends, and top-post ranking
+- Filtering and aggregation by platform, topic, hook, content type, and publishing day
+- Derived engagement rate, views-per-second, and composite performance score
+- Rule-based recommendations based on leading topics, hooks, and engagement/watch-time thresholds
+- Local SQLite persistence with upsert behavior for posts that have a platform post ID
 
----
+## Technical Highlights
 
-## למה להתחיל בהזנה ידנית
+- **Separation of concerns:** Streamlit pages handle presentation, `utils/database.py` owns persistence, and `utils/analytics.py` contains reusable DataFrame transformations. This keeps calculations testable without launching the UI.
+- **Normalized persistence:** posts from different platforms share one schema. A unique `(platform, post_id)` constraint enables idempotent updates when an external ID is available, while records without one remain valid manual entries.
+- **Defensive analytics:** numeric inputs are coerced, missing values default to zero, and zero denominators are replaced before calculating rates. Empty datasets return stable shapes and UI-safe summary values.
+- **Transparent scoring:** the composite score uses normalized views (70 points), engagement rate capped at 20% (up to 30 points), and normalized follower gains (10 points). It is a heuristic for comparison within the loaded dataset, not a predictive model.
+- **Extensible collection boundary:** a shared collector protocol and normalized result type establish a contract for future sources. Every platform implementation currently returns an explicit “not implemented” result instead of simulating integration.
+- **Focused tests:** unit tests cover aggregation, enrichment, ranking, and a temporary-database write/read round trip.
 
-חלק מה-APIs החברתיים דורשים אישורים, חשבונות Business/Creator או עלויות. לכן ה-MVP מתחיל מהזנה ידנית כדי לקבל ערך מיד:
+## Architecture
 
-- לראות כל פוסט וסרטון במקום אחד.
-- להבין Top Posts.
-- להשוות בין פלטפורמות.
-- לזהות נושאים ו-Hooks שעובדים.
-- להוסיף API אחד בכל פעם בלי לשנות את מבנה הדאטה.
+```mermaid
+flowchart LR
+    U[Manual post entry] --> UI[Streamlit app and pages]
+    UI --> DB[SQLite persistence layer]
+    DB --> S[(Local SQLite database)]
+    S --> DB
+    DB --> A[Pandas analytics layer]
+    A --> UI
+    C[Collector interface and placeholders] -. future data sources .-> DB
+```
 
----
+`app.py` initializes the database and provides data entry plus the summary view. Streamlit discovers the three modules in `pages/` as additional dashboard screens. Each screen loads records through the database module, enriches them through the analytics module, and renders tables or charts. SQLite data is created locally under `data/` by default and excluded from version control.
 
-## השוואת אפשרויות חינמיות
-
-| אפשרות | מחיר | קושי | גמישות | הערות | התאמה |
-|---|---:|---:|---:|---|---:|
-| Google Sheets + Apps Script | חינם | נמוך | בינונית | טוב להתחלה מהירה, פחות נוח לדשבורד מתקדם | ⭐⭐⭐⭐⭐ |
-| Looker Studio + Sheets | חינם | נמוך | גבוהה | דשבורדים יפים, תלוי באיכות הנתונים ב-Sheets | ⭐⭐⭐⭐⭐ |
-| n8n Self Hosted | חינם | בינוני | גבוהה מאוד | מצוין לאוטומציות, דורש שרת/הרצה עצמית | ⭐⭐⭐⭐ |
-| Python + Streamlit + SQLite | חינם | בינוני | גבוהה מאוד | הכי מתאים למערכת אישית עם ניתוחים ותובנות | ⭐⭐⭐⭐⭐ |
-| Grafana + Database | חינם | גבוה | גבוהה מאוד | חזק מאוד, אבל כבד מדי להתחלה | ⭐⭐⭐ |
-| Power BI | מוגבל | נמוך | גבוהה | לא תמיד חינמי כשצריך שיתוף/רענון מתקדם | ⭐⭐ |
-
-הבחירה בפרויקט הזה: **Python + Streamlit + SQLite**.
-
----
-
-## תמיכת פלטפורמות מתוכננת
-
-| פלטפורמה | דרך חיבור | סטטוס MVP | הערות |
-|---|---|---|---|
-| YouTube | YouTube Data API / YouTube Analytics API | ידני כרגע, connector בהמשך | יעד ראשון לאוטומציה |
-| Instagram | Meta Graph API | ידני כרגע, connector בהמשך | דורש Creator/Business |
-| Facebook | Meta Graph API | ידני כרגע, connector בהמשך | מתאים ל-Page insights ו-post insights |
-| TikTok | API / CSV / הזנה ידנית | ידני כרגע | תלוי בגישה ל-API |
-| Threads | Threads API | ידני כרגע | אנליטיקה מלאה עשויה להיות מוגבלת |
-| X | API / CSV / ידני | ידני כרגע | API עלול להיות בתשלום או מוגבל |
-
----
-
-## טכנולוגיות
+## Tech Stack
 
 - Python
 - Streamlit
-- SQLite
 - Pandas
-- Plotly
-- Requests
+- Plotly Express
+- SQLite (`sqlite3`)
 - python-dotenv
-- Git + GitHub
+- pytest (test suite)
 
----
+## Getting Started
 
-## מבנה הפרויקט
+Prerequisite: a Python installation with `venv` and `pip` available.
 
-```text
-content-dashboard/
-  app.py
-  collectors/
-    base.py
-    youtube.py
-    instagram.py
-    facebook.py
-    tiktok.py
-    threads.py
-    x.py
-  data/
-    dashboard.db          # נוצר מקומית ולא נכנס ל-Git
-  pages/
-    1_basic.py
-    2_advanced.py
-    3_insights.py
-  utils/
-    analytics.py
-    config.py
-    database.py
-  tests/
-    test_analytics.py
-    test_database.py
-  .env.example
-  .gitignore
-  requirements.txt
-  README.md
-```
+1. Create and activate a virtual environment.
 
----
+   macOS/Linux:
 
-## התקנה והרצה
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   ```
+
+   Windows PowerShell:
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\Activate.ps1
+   ```
+
+2. Install the declared runtime dependencies.
+
+   ```bash
+   python -m pip install -r requirements.txt
+   ```
+
+3. Run the dashboard.
+
+   ```bash
+   streamlit run app.py
+   ```
+
+The app creates `data/dashboard.db` and its tables on first use. `DATABASE_PATH` can optionally override that location; `.env.example` documents the setting. The API token variables in that file are reserved for unimplemented collectors and are not required for the current workflow.
+
+The repository includes pytest tests, but pytest is not declared in `requirements.txt`; install it separately before running:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-streamlit run app.py
+python -m pip install pytest
+python -m pytest
 ```
 
-המסד `data/dashboard.db` ייווצר אוטומטית בהרצה הראשונה.
+## Demo
 
+Screenshot coming soon.
 
----
+## Project Status
 
-## הפעלה מהירה — מה עושים בפועל
+**Proof of Concept.** Manual entry, local persistence, dashboard analysis, and rule-based recommendations are implemented. Platform API collection is not implemented; the existing collector modules are placeholders. Planned work includes CSV import, editable records, account-snapshot collection, official API integrations, scheduled reporting, and more rigorous scoring once historical data is available.
 
-### 1. פותחים טרמינל בתיקיית הפרויקט
+## What I Learned
 
-```bash
-cd /workspace/social-apps-data
-```
-
-אם אתה מפעיל במחשב שלך ולא בסביבת העבודה הזו, היכנס לתיקייה שבה שמרת את הפרויקט.
-
-### 2. יוצרים סביבת Python מקומית
-
-```bash
-python -m venv .venv
-```
-
-### 3. מפעילים את הסביבה
-
-ב-Linux/macOS:
-
-```bash
-source .venv/bin/activate
-```
-
-ב-Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-### 4. מתקינים את הספריות
-
-```bash
-pip install -r requirements.txt
-```
-
-### 5. יוצרים קובץ הגדרות מקומי
-
-```bash
-cp .env.example .env
-```
-
-בשלב ה-MVP אין חובה למלא טוקנים ב-`.env`, כי מתחילים מהזנה ידנית.
-
-### 6. מריצים את הדשבורד
-
-```bash
-streamlit run app.py
-```
-
-אחרי ההרצה Streamlit יציג כתובת מקומית, בדרך כלל:
-
-```text
-http://localhost:8501
-```
-
-פותחים את הכתובת בדפדפן ומתחילים להזין פוסטים/סרטונים דרך הטופס.
-
-### 7. מה קורה בהרצה הראשונה
-
-- הקובץ `data/dashboard.db` נוצר אוטומטית.
-- אין צורך ליצור טבלאות ידנית.
-- כל פוסט שתזין נשמר ב-SQLite.
-- אפשר לעבור בין המסכים דרך תפריט הצד של Streamlit.
-
----
-
-## איך משתמשים ב-MVP
-
-1. נכנסים למסך הראשי.
-2. פותחים את האזור **הוספת פוסט / סרטון ידנית**.
-3. מזינים לפחות:
-   - תאריך
-   - פלטפורמה
-   - כותרת
-   - צפיות
-   - נושא
-   - Hook
-4. אם יש נתונים נוספים, מוסיפים לייקים, תגובות, שיתופים, שמירות, זמן צפייה, CTR וכו'.
-5. לוחצים **שמור פוסט**.
-6. עוברים למסכי הניתוח:
-   - **Basic Dashboard** — תמונת מצב מהירה.
-   - **Advanced Performance** — ניתוח לפי פלטפורמה, נושא, Hook וסוג תוכן.
-   - **Insights & Recommendations** — תובנות והמלצות ראשוניות.
-
----
-
-## מה נשאר לעשות בהמשך
-
-### עדיפות 1 — להפוך את ה-MVP לנוח לשימוש יומי
-
-- להוסיף עריכה של פוסט קיים מתוך הטבלה.
-- להוסיף מחיקה בטוחה עם אישור לפני מחיקה.
-- להוסיף חיפוש וסינון בטבלת הפוסטים.
-- להוסיף יבוא CSV כדי להכניס הרבה פוסטים בבת אחת.
-- להוסיף יצוא CSV/Excel לדוחות.
-
-### עדיפות 2 — לשמור היסטוריה אמיתית
-
-- להוסיף snapshots יומיים לכל פלטפורמה.
-- לשמור עוקבים, צפיות כוללות וכמות פוסטים לאורך זמן.
-- להציג צמיחה שבועית וחודשית.
-- להשוות שבוע מול שבוע קודם וחודש מול חודש קודם.
-
-### עדיפות 3 — אוטומציה וחיבור APIs
-
-סדר חיבור מומלץ:
-
-1. YouTube — הכי כדאי להתחיל ממנו כי יש API מסודר יחסית.
-2. Facebook Page — דרך Meta Graph API.
-3. Instagram Creator/Business — גם דרך Meta Graph API.
-4. Threads — בהתאם למגבלות האנליטיקה הזמינות.
-5. TikTok — API או CSV, לפי מה שזמין לחשבון.
-6. X — כנראה ידני/CSV בהתחלה בגלל מגבלות ועלויות API.
-
-### עדיפות 4 — תובנות מתקדמות
-
-- ציון תוכן חכם יותר לפי צפיות, Engagement, שמירות ועוקבים שנוספו.
-- זיהוי פוסטים חריגים לטובה ולרעה.
-- ניתוח לפי שעה ויום פרסום.
-- ניתוח לפי אורך וידאו.
-- המלצות: איזה נושא ליצור שוב, איזה Hook לשכפל, ומה להפסיק לעשות.
-
-### עדיפות 5 — אוטומציה מלאה
-
-- הרצה יומית אוטומטית עם GitHub Actions או n8n.
-- גיבוי אוטומטי של `dashboard.db`.
-- דוח שבועי אוטומטי.
-- דוח חודשי אוטומטי.
-- התראות על פוסט חריג שמצליח במיוחד.
-
----
-
-## נתונים שנשמרים לכל פוסט
-
-### בסיסיים
-
-- date
-- platform
-- post_id
-- post_url
-- title
-- topic
-- hook
-- content_type
-- views
-- avg_watch_time
-- created_at
-- updated_at
-
-### מתקדמים
-
-- likes
-- comments
-- shares
-- saves
-- followers_gained
-- clicks
-- impressions
-- ctr
-- video_length
-- publish_hour
-- publish_day
-- cta
-- score
-- notes
-
-לא חייבים למלא הכל בהתחלה. המבנה מוכן לנתונים עתידיים מ-API.
-
----
-
-## מסכי הדשבורד
-
-### 1. Basic Dashboard
-
-מסך מהיר שמראה:
-
-- סה״כ צפיות.
-- סה״כ פוסטים.
-- ממוצע צפיות לפוסט.
-- זמן צפייה ממוצע.
-- הפוסט הכי חזק.
-- הפלטפורמה הכי חזקה.
-- Top 10 פוסטים.
-- גרף צפיות יומי.
-
-### 2. Advanced Performance
-
-מסך ניתוח שמראה:
-
-- ביצועים לפי פלטפורמה.
-- ביצועים לפי נושא.
-- ביצועים לפי Hook.
-- ביצועים לפי סוג תוכן.
-- ביצועים לפי יום פרסום.
-- גרף צפיות מול Engagement Rate.
-
-### 3. Insights & Recommendations
-
-מסך תובנות שמנסה לענות:
-
-- איזה פוסט עבד הכי טוב?
-- איזה נושא עובד הכי טוב?
-- איזה Hook עובד הכי טוב?
-- איזו פלטפורמה מביאה הכי הרבה צפיות?
-- מה כדאי ליצור יותר?
-- מה כדאי לשפר?
-
----
-
-## שלבי פיתוח הבאים
-
-1. שיפור עריכה ומחיקה של פוסטים מתוך הדשבורד.
-2. יבוא CSV כדי להכניס נתונים בבת אחת.
-3. חיבור YouTube API ראשון.
-4. חיבור Meta Graph API ל-Facebook ו-Instagram.
-5. הוספת Snapshots יומיים לחשבונות.
-6. אוטומציה יומית עם GitHub Actions או n8n.
-7. דוחות שבועיים וחודשיים.
-8. שכבת AI Analytics לסיכום תובנות והצעות לתוכן הבא.
-
----
-
-## סטטוס
-
-```text
-Status: MVP
-Current Goal: Manual content tracking + basic analytics
-Dashboard: Streamlit
-Database: SQLite
-First Automation Target: YouTube
-```
+- A common data model isolates analytics from platform-specific payloads and makes incremental connector work possible without redesigning the dashboard.
+- Analytics code becomes easier to validate when enrichment and aggregation are pure DataFrame operations rather than UI callbacks.
+- Ranking heuristics need explicit weights and limits; documenting the score prevents a convenient comparison tool from being mistaken for a statistically validated model.
+- Manual entry is useful for validating schema and analysis workflows before accepting the authentication, quota, and payload complexity of multiple social APIs.
